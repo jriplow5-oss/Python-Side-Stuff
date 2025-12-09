@@ -1,0 +1,283 @@
+import tkinter as tk
+from tkinter import filedialog, colorchooser, messagebox
+
+class MapEditor:
+    def __init__(self, root):
+        self.root = root
+        self.root.title("Map Editor")
+
+        self.cell_size = 20
+        self.map_width = 64
+        self.map_height = 64
+
+        self.current_char = "1"
+        self.char_colors = {"0": "#000000", "1": "#ff0000", "2": "#00ff00", "3": "#0000ff"}
+
+        self.map_data = [["0" for _ in range(self.map_width)] for _ in range(self.map_height)]
+
+        self.cell_rects = []
+        self.cell_texts = []
+
+        self.build_menu()
+        self.build_ui()
+        self.build_canvas()
+        self.build_cell_objects()
+        self.fast_redraw()
+
+    # ---------------- MENU ----------------
+    def build_menu(self):
+        menubar = tk.Menu(self.root)
+
+        filemenu = tk.Menu(menubar, tearoff=0)
+        filemenu.add_command(label="New File", command=self.new_file)
+        filemenu.add_command(label="Save", command=self.save)
+        filemenu.add_command(label="Save As", command=self.save_as)
+        filemenu.add_command(label="Load", command=self.load)
+        filemenu.add_command(label="Resize Map", command=self.resize_prompt)
+        menubar.add_cascade(label="File", menu=filemenu)
+
+        self.root.config(menu=menubar)
+
+    # ---------------- UI ----------------
+    def build_ui(self):
+        top_frame = tk.Frame(self.root)
+        top_frame.pack(fill="x")
+
+        tk.Label(top_frame, text="Char:").pack(side="left")
+
+        self.char_entry = tk.Entry(top_frame, width=2)
+        self.char_entry.insert(0, self.current_char)
+        self.char_entry.bind("<KeyRelease>", self.update_char_input)
+        self.char_entry.pack(side="left")
+
+        tk.Button(top_frame, text="Pick Color", command=self.pick_color).pack(side="left")
+
+        tk.Label(top_frame, text=" Zoom ").pack(side="left")
+        self.zoom_slider = tk.Scale(top_frame, from_=10, to=80, orient="horizontal", command=self.change_zoom)
+        self.zoom_slider.set(self.cell_size)
+        self.zoom_slider.pack(side="left")
+
+    # ---------------- CANVAS ----------------
+    def build_canvas(self):
+        self.top_scroll = tk.Scrollbar(self.root, orient="horizontal")
+        self.top_scroll.pack(fill="x", side="top")
+
+        self.canvas = tk.Canvas(self.root, bg="white")
+        self.canvas.pack(fill="both", expand=True, side="left")
+
+        self.side_scroll = tk.Scrollbar(self.root, orient="vertical")
+        self.side_scroll.pack(fill="y", side="right")
+
+        self.canvas.configure(xscrollcommand=self.top_scroll.set)
+        self.canvas.configure(yscrollcommand=self.side_scroll.set)
+        self.top_scroll.configure(command=self.canvas.xview)
+        self.side_scroll.configure(command=self.canvas.yview)
+
+        self.canvas.bind("<Button-1>", self.paint)
+        self.canvas.bind("<B1-Motion>", self.paint)
+
+        self.canvas.bind("<MouseWheel>", self.mouse_zoom)
+        self.canvas.bind("<Button-4>", self.mouse_zoom_linux)
+        self.canvas.bind("<Button-5>", self.mouse_zoom_linux)
+
+    # ---------------- CELL OBJECTS ----------------
+    def build_cell_objects(self):
+        self.cell_rects = []
+        self.cell_texts = []
+
+        for y in range(self.map_height):
+            rect_row = []
+            text_row = []
+            for x in range(self.map_width):
+                x1 = x * self.cell_size
+                y1 = y * self.cell_size
+                x2 = x1 + self.cell_size
+                y2 = y1 + self.cell_size
+
+                rect = self.canvas.create_rectangle(x1, y1, x2, y2, fill="#000000", outline="#222222")
+                txt = self.canvas.create_text((x1 + x2)//2, (y1 + y2)//2, text="0", fill="white")
+
+                rect_row.append(rect)
+                text_row.append(txt)
+
+            self.cell_rects.append(rect_row)
+            self.cell_texts.append(text_row)
+
+        self.canvas.configure(scrollregion=self.canvas.bbox("all"))
+
+    # ---------------- FAST REDRAW ----------------
+    def fast_redraw(self):
+        cs = self.cell_size
+
+        for y in range(self.map_height):
+            for x in range(self.map_width):
+                c = self.map_data[y][x]
+                color = self.char_colors.get(c, "#808080")
+
+                x1 = x * cs
+                y1 = y * cs
+                x2 = x1 + cs
+                y2 = y1 + cs
+
+                rect = self.cell_rects[y][x]
+                txt = self.cell_texts[y][x]
+
+                self.canvas.coords(rect, x1, y1, x2, y2)
+                self.canvas.itemconfig(rect, fill=color)
+
+                self.canvas.coords(txt, (x1 + x2)//2, (y1 + y2)//2)
+                self.canvas.itemconfig(txt, text=c)
+
+        self.canvas.configure(scrollregion=self.canvas.bbox("all"))
+
+    # ---------------- UPDATE ONE CELL ----------------
+    def update_cell(self, x, y):
+        c = self.map_data[y][x]
+        cs = self.cell_size
+        color = self.char_colors.get(c, "#808080")
+
+        x1 = x * cs
+        y1 = y * cs
+        x2 = x1 + cs
+        y2 = y1 + cs
+
+        rect = self.cell_rects[y][x]
+        txt = self.cell_texts[y][x]
+
+        self.canvas.coords(rect, x1, y1, x2, y2)
+        self.canvas.itemconfig(rect, fill=color)
+
+        self.canvas.coords(txt, (x1 + x2)//2, (y1 + y2)//2)
+        self.canvas.itemconfig(txt, text=c)
+
+    # ---------------- LOGIC ----------------
+    def update_char_input(self, event):
+        v = self.char_entry.get()
+        if len(v) > 0:
+            self.current_char = v[-1]
+            self.char_entry.delete(0, tk.END)
+            self.char_entry.insert(0, self.current_char)
+
+    def pick_color(self):
+        color = colorchooser.askcolor()[1]
+        if color:
+            self.char_colors[self.current_char] = color
+            self.fast_redraw()
+
+    def change_zoom(self, value):
+        self.cell_size = int(value)
+        self.fast_redraw()
+
+    def mouse_zoom(self, event):
+        if event.delta > 0:
+            self.cell_size = min(80, self.cell_size + 1)
+        else:
+            self.cell_size = max(10, self.cell_size - 1)
+        self.zoom_slider.set(self.cell_size)
+        self.fast_redraw()
+
+    def mouse_zoom_linux(self, event):
+        if event.num == 4:
+            self.cell_size = min(80, self.cell_size + 1)
+        elif event.num == 5:
+            self.cell_size = max(10, self.cell_size - 1)
+        self.zoom_slider.set(self.cell_size)
+        self.fast_redraw()
+
+    # ---------------- PAINT ----------------
+    def paint(self, event):
+        x = event.x // self.cell_size
+        y = event.y // self.cell_size
+        if 0 <= x < self.map_width and 0 <= y < self.map_height:
+            self.map_data[y][x] = self.current_char
+            self.update_cell(x, y)
+
+    # ---------------- NEW FILE ----------------
+    def new_file(self):
+        if not messagebox.askyesno("New File", "Clear the map? Unsaved changes will be lost."):
+            return
+
+        self.map_data = [["0" for _ in range(self.map_width)] for _ in range(self.map_height)]
+        self.canvas.delete("all")
+        self.build_cell_objects()
+        self.fast_redraw()
+
+    # ---------------- RESIZE MAP ----------------
+    def resize_prompt(self):
+        win = tk.Toplevel(self.root)
+        win.title("Resize Map")
+        win.resizable(False, False)
+
+        tk.Label(win, text="Width:").grid(row=0, column=0)
+        w_entry = tk.Entry(win, width=6)
+        w_entry.insert(0, str(self.map_width))
+        w_entry.grid(row=0, column=1)
+
+        tk.Label(win, text="Height:").grid(row=1, column=0)
+        h_entry = tk.Entry(win, width=6)
+        h_entry.insert(0, str(self.map_height))
+        h_entry.grid(row=1, column=1)
+
+        def apply():
+            try:
+                new_w = int(w_entry.get())
+                new_h = int(h_entry.get())
+                self.resize_map(new_w, new_h)
+                win.destroy()
+            except:
+                messagebox.showerror("Invalid Input", "Width and height must be integers.")
+
+        tk.Button(win, text="Apply", command=apply).grid(row=2, column=0, columnspan=2, pady=4)
+
+    def resize_map(self, new_w, new_h):
+        new_data = []
+
+        for y in range(new_h):
+            if y < self.map_height:
+                row = self.map_data[y][:new_w]
+                if len(row) < new_w:
+                    row += ["0"] * (new_w - len(row))
+            else:
+                row = ["0"] * new_w
+
+            new_data.append(row)
+
+        self.map_width = new_w
+        self.map_height = new_h
+        self.map_data = new_data
+
+        self.canvas.delete("all")
+        self.build_cell_objects()
+        self.fast_redraw()
+
+    # ---------------- SAVE / LOAD ----------------
+    def save(self):
+        path = filedialog.asksaveasfilename(defaultextension=".txt")
+        if not path:
+            return
+        with open(path, "w") as f:
+            for row in self.map_data:
+                f.write("".join(row) + "\n")
+
+    def save_as(self):
+        self.save()
+
+    def load(self):
+        path = filedialog.askopenfilename()
+        if not path:
+            return
+        with open(path, "r") as f:
+            lines = f.read().splitlines()
+
+        self.map_height = len(lines)
+        self.map_width = len(lines[0])
+        self.map_data = [list(line) for line in lines]
+
+        self.canvas.delete("all")
+        self.build_cell_objects()
+        self.fast_redraw()
+
+if __name__ == "__main__":
+    root = tk.Tk()
+    MapEditor(root)
+    root.mainloop()
